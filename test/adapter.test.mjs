@@ -8,6 +8,8 @@ function catalogFixture() {
       {
         key: 'dfmodel', display_name: 'DeepSeek-Flash', enable: true, is_vl: true, is_reasoning: false,
         max_input_tokens: 180000, source: 'system',
+        price_factor: 0.1, original_price_factor: 0.3, is_new: true,
+        context_config: { '200K': { token_count: 200000, is_default: true } },
         thinking_config: {
           disabled: {},
           enabled: { is_default: true, efforts: { high: { is_default: true }, max: {}, low: {} } },
@@ -16,6 +18,8 @@ function catalogFixture() {
       {
         key: 'qmodel_latest', display_name: 'Qwen4-Max', enable: true, is_vl: true, is_reasoning: true,
         max_input_tokens: 1000000, source: 'system',
+        price_factor: 0.4, is_new: true,
+        context_config: { '200K': { token_count: 200000, is_default: true } },
         thinking_config: {
           disabled: {},
           enabled: { is_default: true, efforts: { xhigh: {}, high: { is_default: true }, low: {} } },
@@ -24,10 +28,14 @@ function catalogFixture() {
       {
         key: 'auto', display_name: 'Auto', enable: true, is_vl: true, is_reasoning: true,
         max_input_tokens: 200000, source: 'system',
+        price_factor: 0.3,
+        context_config: { '200K': { token_count: 200000, is_default: true } },
       },
       {
         key: 'gmodel', display_name: 'GLM-5.4', enable: true, is_vl: false, is_reasoning: true,
         max_input_tokens: 180000, source: 'system',
+        price_factor: 0.8, is_new: true,
+        context_config: { '200K': { token_count: 200000, is_default: true } },
         thinking_config: { enabled: { is_default: true, efforts: { high: { is_default: true }, low: {}, max: {} } } },
       },
     ],
@@ -98,10 +106,39 @@ test('listModels maps catalog capabilities and caches discovery', async () => {
   const adapter = new QoderAdapter({ runtime })
   const models = await adapter.listModels('qoder')
   assert.deepEqual(models, [
-    { provider: 'qoder', id: 'dfmodel', name: 'DeepSeek-Flash', inputModalities: ['text', 'image'] },
-    { provider: 'qoder', id: 'qmodel_latest', name: 'Qwen4-Max', inputModalities: ['text', 'image'] },
-    { provider: 'qoder', id: 'auto', name: 'Auto', inputModalities: ['text', 'image'] },
-    { provider: 'qoder', id: 'gmodel', name: 'GLM-5.4', inputModalities: ['text'] },
+    {
+      provider: 'qoder',
+      id: 'dfmodel',
+      name: 'DeepSeek-Flash · 0.10x Credit',
+      description: '0.10x Credit · original 0.30x Credit · 200K context · default effort High'
+        + ' · efforts None/Low/High/Max · vision input · new',
+      inputModalities: ['text', 'image'],
+      badge: { text: 'New', tone: 'info' },
+    },
+    {
+      provider: 'qoder',
+      id: 'qmodel_latest',
+      name: 'Qwen4-Max · 0.40x Credit',
+      description: '0.40x Credit · 200K context · default effort High'
+        + ' · efforts None/Low/High/Extra High · vision input · new',
+      inputModalities: ['text', 'image'],
+      badge: { text: 'New', tone: 'info' },
+    },
+    {
+      provider: 'qoder',
+      id: 'auto',
+      name: 'Auto · 0.30x Credit',
+      description: '0.30x Credit · 200K context · vision input',
+      inputModalities: ['text', 'image'],
+    },
+    {
+      provider: 'qoder',
+      id: 'gmodel',
+      name: 'GLM-5.4 · 0.80x Credit',
+      description: '0.80x Credit · 200K context · default effort High · efforts Low/High/Max · new',
+      inputModalities: ['text'],
+      badge: { text: 'New', tone: 'info' },
+    },
   ])
   assert.deepEqual(await adapter.listModels('qoder'), models)
   assert.equal(runtime.calls.fetchModels.length, 1)
@@ -122,10 +159,11 @@ test('resolveModel exposes efforts, context window overrides, and display-name a
 
   const resolved = await adapter.resolveModel('qoder', 'dfmodel')
   assert.equal(resolved.id, 'dfmodel')
-  assert.equal(resolved.name, 'DeepSeek-Flash')
+  assert.equal(resolved.name, 'DeepSeek-Flash · 0.10x Credit')
   assert.deepEqual(resolved.inputModalities, ['text', 'image'])
   assert.deepEqual(resolved.context, { contextWindow: 1000000 })
   assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['none', 'low', 'high', 'max'])
+  assert.equal('defaultEffort' in resolved.reasoning, false)
   assert.equal(resolved.reasoning.efforts[2].name, 'High')
 
   const alias = await adapter.resolveModel('qoder', 'DeepSeek-Flash')
