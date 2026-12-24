@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-connect-qodercli
+      name: dsh-connect-qodercli
+      config: {}

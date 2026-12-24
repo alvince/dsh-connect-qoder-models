@@ -1,0 +1,45 @@
+{
+  "name": "dsh-connect-qodercli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Connect the local qoderclicn CLI to DeepSeek Harness as a model provider.",
+  "license": "MIT",
+  "author": "alvince",
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "dsh": "^0.3.0-rc.4"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "qoder",
+    "qoderclicn",
+    "model-provider"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

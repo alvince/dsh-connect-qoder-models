@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Qoder CLI 模型",
+    "description": "将本机已安装并登录的 qoderclicn CLI 接入 DeepSeek Harness。在输入框的模型选择器中选择 Qoder 模型，即可流式回复，并让 Qoder 调用 DeepSeek Harness 工具。需要已登录的 qoderclicn 1.2.x；Qoder 自带工具已禁用，使用时会消耗你的 Qoder 账号额度。"
+  }
+}

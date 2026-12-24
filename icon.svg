@@ -1,0 +1,11 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M25.4 11.2A8.6 8.6 0 1 0 25.2 23.1" stroke="url(#qoder_ring)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M21.4 21.5L28.1 27.6" stroke="#0F9D8B" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="28.1" cy="27.6" r="2.15" fill="#0F9D8B"/>
+  <defs>
+    <linearGradient id="qoder_ring" x1="12" y1="7" x2="27" y2="25" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FE"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+</svg>

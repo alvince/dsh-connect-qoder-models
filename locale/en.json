@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Qoder CLI models",
+    "description": "Connects the locally installed, signed-in qoderclicn CLI to DeepSeek Harness. Pick a Qoder model in the composer's model picker to stream replies and let Qoder call DeepSeek Harness tools. Requires qoderclicn 1.2.x already logged in; Qoder's own tools are disabled, and usage consumes your Qoder account quota."
+  }
+}
