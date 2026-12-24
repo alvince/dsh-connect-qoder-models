@@ -2,7 +2,7 @@
   "name": "dsh-connect-qodercli",
   "version": "0.1.0",
   "private": true,
-  "description": "Connect the local qoderclicn CLI to DeepSeek Harness as a model provider.",
+  "description": "Connect the locally signed-in qoderclicn models to DeepSeek Harness as a direct Qoder model provider.",
   "license": "MIT",
   "author": "alvince",
   "type": "module",

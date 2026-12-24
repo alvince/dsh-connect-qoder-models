@@ -3,39 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import {
-  buildChildEnv,
-  buildQoderArgs,
-  parseModelList,
-  resolveExecutable,
-} from '../lib/cli.js'
-
-test('parseModelList strips the header, ANSI, errors, and duplicates', () => {
-  const models = parseModelList('\u001b[1mMODEL\u001b[0m\nAuto\n\nQwen4-Max\nAuto\nError: ignored\n---\n')
-  assert.deepEqual(models, ['Auto', 'Qwen4-Max'])
-})
-
-test('buildQoderArgs isolates settings and enables MCP only when configured', () => {
-  const base = buildQoderArgs({ model: 'Fake-One', systemPromptPath: '/tmp/system.txt' })
-  assert.ok(base.includes('--include-partial-messages'))
-  assert.ok(base.includes('--setting-sources'))
-  assert.ok(base.includes('--strict-mcp-config'))
-  assert.ok(base.includes('--no-session-persistence'))
-  assert.ok(base.includes('--append-system-prompt-file'))
-  assert.ok(!base.includes('--mcp-config'))
-  assert.ok(!base.includes('--dangerously-skip-permissions'))
-
-  const withMcp = buildQoderArgs({
-    model: 'Fake-One',
-    systemPromptPath: '/tmp/system.txt',
-    mcpConfigPath: '/tmp/mcp.json',
-    maxTokens: 2048,
-  })
-  assert.ok(withMcp.includes('--mcp-config'))
-  assert.ok(withMcp.includes('--dangerously-skip-permissions'))
-  assert.equal(withMcp[withMcp.indexOf('--max-output-tokens') + 1], '2048')
-  assert.equal(withMcp[withMcp.indexOf('--tools') + 1], '')
-})
+import { buildChildEnv, resolveExecutable } from '../lib/cli.js'
 
 test('resolveExecutable finds a command in PATH and preserves missing commands', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-qoder-cli-test-'))

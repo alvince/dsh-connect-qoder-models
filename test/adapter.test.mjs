@@ -1,28 +1,76 @@
 import assert from 'node:assert/strict'
-import { chmodSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { QoderAdapter } from '../lib/adapter.js'
 
-const fakeCommand = fileURLToPath(new URL('./fixtures/fake-qoder.mjs', import.meta.url))
-chmodSync(fakeCommand, 0o755)
-
-const echoTool = {
-  name: 'echo_text',
-  description: 'Echo text back',
-  parameters: {
-    type: 'object',
-    properties: { text: { type: 'string' } },
-    required: ['text'],
-  },
+function catalogFixture() {
+  return {
+    chat: [
+      {
+        key: 'dfmodel', display_name: 'DeepSeek-Flash', enable: true, is_vl: true, is_reasoning: false,
+        max_input_tokens: 180000, source: 'system',
+        thinking_config: {
+          disabled: {},
+          enabled: { is_default: true, efforts: { high: { is_default: true }, max: {}, low: {} } },
+        },
+      },
+      {
+        key: 'qmodel_latest', display_name: 'Qwen4-Max', enable: true, is_vl: true, is_reasoning: true,
+        max_input_tokens: 1000000, source: 'system',
+        thinking_config: {
+          disabled: {},
+          enabled: { is_default: true, efforts: { xhigh: {}, high: { is_default: true }, low: {} } },
+        },
+      },
+      {
+        key: 'auto', display_name: 'Auto', enable: true, is_vl: true, is_reasoning: true,
+        max_input_tokens: 200000, source: 'system',
+      },
+      {
+        key: 'gmodel', display_name: 'GLM-5.4', enable: true, is_vl: false, is_reasoning: true,
+        max_input_tokens: 180000, source: 'system',
+        thinking_config: { enabled: { is_default: true, efforts: { high: { is_default: true }, low: {}, max: {} } } },
+      },
+    ],
+  }
 }
 
-function request(model, prompt, extra = {}) {
+function defaultSse(text = 'Hello') {
+  const frames = [
+    { choices: [{ delta: { role: 'assistant', content: text }, index: 0 }] },
+    { choices: [{ delta: {}, finish_reason: 'stop', index: 0 }] },
+    { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } },
+  ]
+  return frames
+    .map(frame => `data:${JSON.stringify({ statusCodeValue: 200, body: JSON.stringify(frame) })}\n\n`)
+    .join('') + `data:${JSON.stringify({ statusCodeValue: 200, body: '[DONE]' })}\n\n`
+}
+
+function streamFromText(text) {
+  const bytes = new TextEncoder().encode(text)
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes)
+      controller.close()
+    },
+  })
+}
+
+function createFakeRuntime({ raw = catalogFixture(), sseText = defaultSse(), chatHandler } = {}) {
+  const calls = { fetchModels: [], fetchChat: [], close: 0 }
   return {
-    provider: 'qoder',
-    model,
-    messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
-    ...extra,
+    calls,
+    async fetchModels(options = {}) {
+      calls.fetchModels.push(options)
+      return raw
+    },
+    async fetchChat(body, options) {
+      calls.fetchChat.push({ body, options })
+      if (chatHandler !== undefined) return await chatHandler(body, options)
+      return { body: streamFromText(sseText), status: 200 }
+    },
+    close() {
+      calls.close += 1
+    },
   }
 }
 
@@ -32,108 +80,194 @@ async function collect(stream) {
   return chunks
 }
 
-test('listModels discovers models through the CLI and caches them', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
+function textOf(chunks) {
+  return chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
+}
+
+function userRequest(extra = {}) {
+  return {
+    provider: 'qoder',
+    model: 'dfmodel',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+    ...extra,
+  }
+}
+
+test('listModels maps catalog capabilities and caches discovery', async () => {
+  const runtime = createFakeRuntime()
+  const adapter = new QoderAdapter({ runtime })
   const models = await adapter.listModels('qoder')
   assert.deepEqual(models, [
-    { provider: 'qoder', id: 'Fake-One', name: 'Fake-One', inputModalities: ['text'] },
-    { provider: 'qoder', id: 'Fake-Two', name: 'Fake-Two', inputModalities: ['text'] },
+    { provider: 'qoder', id: 'dfmodel', name: 'DeepSeek-Flash', inputModalities: ['text', 'image'] },
+    { provider: 'qoder', id: 'qmodel_latest', name: 'Qwen4-Max', inputModalities: ['text', 'image'] },
+    { provider: 'qoder', id: 'auto', name: 'Auto', inputModalities: ['text', 'image'] },
+    { provider: 'qoder', id: 'gmodel', name: 'GLM-5.4', inputModalities: ['text'] },
   ])
-  assert.equal(await adapter.listModels('qoder'), models)
+  assert.deepEqual(await adapter.listModels('qoder'), models)
+  assert.equal(runtime.calls.fetchModels.length, 1)
+  assert.equal(adapter.providerInfo('qoder').name, 'Qoder')
+  assert.equal(adapter.providerRetryPolicy('qoder'), undefined)
+  assert.equal(adapter.imageRequestPricing('qoder', 'dfmodel'), undefined)
   await assert.rejects(adapter.listModels('other'), { code: 'NO_ADAPTER' })
+  assert.equal(runtime.calls.fetchModels.length, 1)
 })
 
-test('resolveModel reports a text-only exact model', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
-  assert.deepEqual(await adapter.resolveModel('qoder', 'Fake-One'), {
-    provider: 'qoder',
-    id: 'Fake-One',
-    name: 'Fake-One',
-    inputModalities: ['text'],
+test('resolveModel exposes efforts, context window overrides, and display-name aliases', async () => {
+  const runtime = createFakeRuntime()
+  const adapter = new QoderAdapter({
+    runtime,
+    contextWindow: 400000,
+    modelContextWindows: { 'DeepSeek-Flash': 1000000 },
   })
+
+  const resolved = await adapter.resolveModel('qoder', 'dfmodel')
+  assert.equal(resolved.id, 'dfmodel')
+  assert.equal(resolved.name, 'DeepSeek-Flash')
+  assert.deepEqual(resolved.inputModalities, ['text', 'image'])
+  assert.deepEqual(resolved.context, { contextWindow: 1000000 })
+  assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['none', 'low', 'high', 'max'])
+  assert.equal(resolved.reasoning.efforts[2].name, 'High')
+
+  const alias = await adapter.resolveModel('qoder', 'DeepSeek-Flash')
+  assert.equal(alias.id, 'DeepSeek-Flash')
+  assert.deepEqual(alias.context, { contextWindow: 1000000 })
+
+  const auto = await adapter.resolveModel('qoder', 'auto')
+  assert.deepEqual(auto.context, { contextWindow: 400000 })
+  assert.equal('reasoning' in auto, false)
+
+  const prepared = await adapter.prepareCall('qoder', 'dfmodel')
+  assert.equal(prepared.model.id, 'dfmodel')
+  assert.equal(typeof prepared.stream, 'function')
+
+  await assert.rejects(adapter.resolveModel('qoder', 'missing'), { code: 'MODEL_NOT_FOUND' })
+  await assert.rejects(adapter.resolveModel('other', 'dfmodel'), { code: 'NO_ADAPTER' })
   await assert.rejects(adapter.resolveModel('qoder', '  '), { code: 'INVALID_REQUEST' })
 })
 
-test('adapter exposes the LLM adapter metadata hooks', () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
-  assert.deepEqual(adapter.providerInfo('qoder'), { id: 'qoder', name: 'Qoder' })
-  assert.equal(adapter.providerRetryPolicy('qoder'), undefined)
-  assert.equal(adapter.imageRequestPricing('qoder', 'Fake-One'), undefined)
-  assert.deepEqual(
-    adapter.imageRequestTarget('qoder', 'Fake-One', { width: 12, height: 8, bytes: 42 }),
-    { width: 12, height: 8, maxImageBytes: 42, imageTargetBytes: 42 },
-  )
-})
+test('stream builds a remote-chat request and translates the response', async () => {
+  const runtime = createFakeRuntime({ sseText: defaultSse('Hello there') })
+  const adapter = new QoderAdapter({ runtime })
+  const chunks = await collect(adapter.stream(userRequest({
+    system: 'Be brief.',
+    reasoningEffort: 'high',
+    maxTokens: 123,
+    sessionId: 'session-42',
+  })))
 
-test('listModels reports an unavailable qoderclicn clearly', async () => {
-  const adapter = new QoderAdapter({ command: '/definitely/missing/qoderclicn' })
-  await assert.rejects(
-    adapter.listModels('qoder'),
-    error => error.code === 'QODER_UNAVAILABLE' && /qoderclicn/.test(error.message),
-  )
-})
-
-test('stream translates partial thinking and text and emits model usage', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
-  const chunks = await collect(adapter.stream(request('Fake-One', 'hello')))
-  const reasoning = chunks
-    .filter(chunk => chunk.type === 'reasoning-delta')
-    .map(chunk => chunk.text)
-    .join('')
-  const text = chunks
-    .filter(chunk => chunk.type === 'text-delta')
-    .map(chunk => chunk.text)
-    .join('')
-  assert.equal(reasoning, 'Checking the request.')
-  assert.equal(text, 'Hello from fake')
-  assert.deepEqual(chunks.find(chunk => chunk.type === 'usage'), {
-    type: 'usage',
-    usage: { inputTokens: 3, outputTokens: 5 },
-  })
+  assert.equal(textOf(chunks), 'Hello there')
   assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
+  assert.deepEqual(chunks.find(chunk => chunk.type === 'usage'), {
+    type: 'usage', usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 },
+  })
+  assert.equal(runtime.calls.fetchChat.length, 1)
+  const { body, options } = runtime.calls.fetchChat[0]
+  assert.equal(body.model_config.key, 'dfmodel')
+  assert.equal(body.model_config.display_name, 'DeepSeek-Flash')
+  assert.equal(body.session_id, 'session-42')
+  assert.equal(body.system, 'Be brief.')
+  assert.equal(body.parameters.max_tokens, 123)
+  assert.equal(body.parameters.reasoning_effort, 'high')
+  assert.equal(body.parameters.enable_thinking, true)
+  assert.equal(body.parameters.context_length, 200000)
+  assert.equal(options.modelKey, 'dfmodel')
+  assert.equal(options.modelSource, 'system')
+  assert.ok(options.signal instanceof AbortSignal)
 })
 
-test('stream returns native MCP tool invocations as DSH tool calls', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand, toolCallDebounceMs: 40 })
-  const chunks = await collect(adapter.stream(request('Fake-One', 'USE_TOOL', { tools: [echoTool] })))
-  const toolEnd = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call')
-  assert.ok(toolEnd)
-  assert.equal(toolEnd.block.name, 'echo_text')
-  assert.deepEqual(JSON.parse(toolEnd.block.arguments), { text: 'from-fake' })
-  assert.ok(chunks.some(chunk => chunk.type === 'text-delta' && chunk.text === 'Calling the harness tool.'))
-  assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } })
-})
-
-test('stream surfaces qoderclicn result errors', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
+test('stream rejects unsupported efforts and request controls before inference', async () => {
+  const runtime = createFakeRuntime()
+  const adapter = new QoderAdapter({ runtime })
   await assert.rejects(
-    collect(adapter.stream(request('Fake-One', 'TRIGGER_ERROR'))),
-    error => error.code === 'QODER_ERROR' && error.message === 'fake failure',
+    collect(adapter.stream(userRequest({ reasoningEffort: 'xhigh' }))),
+    { code: 'UNSUPPORTED_REASONING_EFFORT' },
   )
+  await assert.rejects(collect(adapter.stream(userRequest({ temperature: 0.2 }))), { code: 'UNSUPPORTED_OPTION' })
+  await assert.rejects(collect(adapter.stream(userRequest({ stop: ['END'] }))), { code: 'UNSUPPORTED_OPTION' })
+  await assert.rejects(collect(adapter.stream(userRequest({ maxTokens: 0 }))), { code: 'INVALID_REQUEST' })
+  await assert.rejects(collect(adapter.stream(userRequest({ model: 'missing' }))), { code: 'MODEL_NOT_FOUND' })
+  await assert.rejects(collect(adapter.stream(userRequest({ provider: 'other' }))), { code: 'NO_ADAPTER' })
+  assert.equal(runtime.calls.fetchChat.length, 0)
 })
 
-test('stream aborts a running qoderclicn child', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort('test timeout'), 100)
-  try {
-    await assert.rejects(
-      collect(adapter.stream(request('Fake-One', 'TRIGGER_HANG', { signal: controller.signal }))),
-      { code: 'ABORTED' },
-    )
-  } finally {
-    clearTimeout(timer)
+test('stream inlines images through the attachment service and skips offloaded ones', async () => {
+  const reads = []
+  const attachments = {
+    async readImageRequest(ref, target) {
+      reads.push({ ref, target })
+      return { data: Uint8Array.from([1, 2, 3]), mediaType: ref.mediaType, bytes: 3, width: 8, height: 8 }
+    },
   }
+  const runtime = createFakeRuntime()
+  const adapter = new QoderAdapter({ runtime, resolveAttachments: () => attachments })
+  const chunks = await collect(adapter.stream(userRequest({
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Look.' },
+        { type: 'image', attachment: { attachmentId: 'sha256:red', mediaType: 'image/png', bytes: 10, width: 8, height: 8, name: 'red.png' } },
+        { type: 'image', attachment: { attachmentId: 'sha256:old', mediaType: 'image/png', bytes: 9, width: 8, height: 8, name: 'old.png' }, offloaded: true },
+      ],
+    }],
+  })))
+  assert.equal(textOf(chunks), 'Hello')
+  assert.equal(reads.length, 1)
+  assert.equal(reads[0].ref.attachmentId, 'sha256:red')
+  assert.deepEqual(reads[0].target, { width: 8, height: 8, maxImageBytes: 10, imageTargetBytes: 10 })
+  const content = runtime.calls.fetchChat[0].body.messages[0].content
+  assert.deepEqual(content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } })
+  assert.match(content[2].text, /image omitted to fit request image limits; "old\.png" \(sha256:old\)/)
+  assert.deepEqual(runtime.calls.fetchChat[0].body.messages[0].contents, content)
 })
 
-test('unsupported request controls are rejected before spawning', async () => {
-  const adapter = new QoderAdapter({ command: fakeCommand })
+test('stream reports a missing attachment service and read failures', async () => {
+  const runtime = createFakeRuntime()
+  const bare = new QoderAdapter({ runtime })
+  const withImage = userRequest({
+    messages: [{
+      role: 'user',
+      content: [{ type: 'image', attachment: { attachmentId: 'sha256:red', mediaType: 'image/png', bytes: 10, width: 8, height: 8, name: 'red.png' } }],
+    }],
+  })
+  await assert.rejects(collect(bare.stream(withImage)), { code: 'ATTACHMENT_UNAVAILABLE' })
+
+  const failing = new QoderAdapter({
+    runtime,
+    resolveAttachments: () => ({ async readImageRequest() { throw new Error('disk unreadable') } }),
+  })
   await assert.rejects(
-    collect(adapter.stream(request('Fake-One', 'hello', { temperature: 0.2 }))),
-    { code: 'UNSUPPORTED_OPTION' },
+    collect(failing.stream(withImage)),
+    error => error.code === 'ATTACHMENT_READ_FAILED'
+      && /red\.png/.test(error.message)
+      && /disk unreadable/.test(error.message),
   )
-  await assert.rejects(
-    collect(adapter.stream(request('Fake-One', 'hello', { maxTokens: 0 }))),
-    { code: 'INVALID_REQUEST' },
-  )
+  assert.equal(runtime.calls.fetchChat.length, 0)
+})
+
+test('stream aborts an in-flight response and dispose cancels active calls', async () => {
+  const chatHandler = (_body, options) => new Promise((resolve) => {
+    resolve({
+      body: new ReadableStream({
+        start(controller) {
+          options.signal.addEventListener('abort', () => {
+            controller.error(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+          }, { once: true })
+        },
+      }),
+    })
+  })
+  const runtime = createFakeRuntime({ chatHandler })
+  const adapter = new QoderAdapter({ runtime })
+  const controller = new AbortController()
+  const pending = collect(adapter.stream(userRequest({ signal: controller.signal })))
+  await new Promise(resolve => setTimeout(resolve, 10))
+  controller.abort('stop')
+  await assert.rejects(pending, { code: 'ABORTED' })
+  assert.equal(runtime.calls.fetchChat.length, 1)
+
+  const pendingDispose = collect(adapter.stream(userRequest()))
+  await new Promise(resolve => setTimeout(resolve, 10))
+  adapter.dispose()
+  await assert.rejects(pendingDispose, { code: 'ABORTED' })
+  assert.equal(runtime.calls.close, 1)
 })

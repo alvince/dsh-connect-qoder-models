@@ -1,57 +1,42 @@
 /**
- * Optional live smoke test against the signed-in local qoderclicn. It sends a
- * short text request and one fake tool call, which consumes a small amount of
- * Qoder account quota.
+ * Optional live smoke test against the signed-in local qoderclicn account.
+ * It fetches the real model catalog and sends one short direct model request,
+ * which consumes a small amount of Qoder quota.
  */
 
 import assert from 'node:assert/strict'
 import { QoderAdapter } from '../lib/adapter.js'
 
 const adapter = new QoderAdapter()
-const models = await adapter.listModels('qoder')
-assert.ok(models.length > 0, 'qoderclicn --list-models returned no models')
-console.log(`models: ${models.length} (${models.slice(0, 4).map(model => model.id).join(', ')}, ...)`)
+try {
+  const models = await adapter.listModels('qoder')
+  assert.ok(models.length > 0, 'the Qoder model catalog returned no models')
+  console.log(`models: ${models.length} (${models.slice(0, 4).map(model => model.name).join(', ')}, ...)`)
 
-let text = ''
-for await (const chunk of adapter.stream({
-  provider: 'qoder',
-  model: models[0].id,
-  messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with exactly: QODER_LIVE_OK' }] }],
-})) {
-  if (chunk.type === 'text-delta') text += chunk.text
-}
-assert.match(text, /QODER_LIVE_OK/)
-console.log(`text: ${JSON.stringify(text.trim())}`)
+  const model = models.find(entry => entry.name === 'DeepSeek-Flash') ?? models[0]
+  const resolved = await adapter.resolveModel('qoder', model.id)
+  const effort = resolved.reasoning?.efforts.find(entry => entry.id === 'high')?.id
+  console.log(`resolved: ${resolved.id} (${resolved.name}), context=${resolved.context.contextWindow}, effort=${effort ?? 'provider default'}`)
 
-const echoTool = {
-  name: 'echo_text',
-  description: 'Echo the provided text back',
-  parameters: {
-    type: 'object',
-    properties: { text: { type: 'string' } },
-    required: ['text'],
-  },
-}
-let toolName
-let toolArguments
-let finish
-for await (const chunk of adapter.stream({
-  provider: 'qoder',
-  model: models[0].id,
-  messages: [{
-    role: 'user',
-    content: [{ type: 'text', text: 'Use the echo_text tool to echo the text live-check, then stop.' }],
-  }],
-  tools: [echoTool],
-})) {
-  if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
-    toolName = chunk.block.name
-    toolArguments = chunk.block.arguments
+  let text = ''
+  let finish
+  let usage
+  for await (const chunk of adapter.stream({
+    provider: 'qoder',
+    model: resolved.id,
+    ...(effort === undefined ? {} : { reasoningEffort: effort }),
+    maxTokens: 128,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with exactly: QODER_LIVE_OK' }] }],
+  })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+    else if (chunk.type === 'finish') finish = chunk.reason.kind
+    else if (chunk.type === 'usage') usage = chunk.usage
   }
-  if (chunk.type === 'finish') finish = chunk.reason.kind
+  assert.match(text, /QODER_LIVE_OK/)
+  assert.equal(finish, 'stop')
+  console.log(`text: ${JSON.stringify(text.trim())}`)
+  console.log(`usage: ${JSON.stringify(usage)}`)
+  console.log('live smoke ok')
+} finally {
+  adapter.dispose()
 }
-assert.equal(toolName, 'echo_text')
-assert.deepEqual(JSON.parse(toolArguments), { text: 'live-check' })
-assert.equal(finish, 'tool-calls')
-console.log(`tool: ${toolName} ${toolArguments}`)
-console.log('live smoke ok')
