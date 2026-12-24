@@ -109,8 +109,8 @@ test('listModels maps catalog capabilities and caches discovery', async () => {
     {
       provider: 'qoder',
       id: 'dfmodel',
-      name: 'DeepSeek-Flash · 0.10x Credit',
-      description: '0.10x Credit · original 0.30x Credit · 200K context · default effort High'
+      name: 'DeepSeek-Flash · 0.10x',
+      description: '0.10x · original 0.30x · 200K context · default effort High'
         + ' · efforts None/Low/High/Max · vision input · new',
       inputModalities: ['text', 'image'],
       badge: { text: 'New', tone: 'info' },
@@ -118,8 +118,8 @@ test('listModels maps catalog capabilities and caches discovery', async () => {
     {
       provider: 'qoder',
       id: 'qmodel_latest',
-      name: 'Qwen4-Max · 0.40x Credit',
-      description: '0.40x Credit · 200K context · default effort High'
+      name: 'Qwen4-Max · 0.40x',
+      description: '0.40x · 200K context · default effort High'
         + ' · efforts None/Low/High/Extra High · vision input · new',
       inputModalities: ['text', 'image'],
       badge: { text: 'New', tone: 'info' },
@@ -127,15 +127,15 @@ test('listModels maps catalog capabilities and caches discovery', async () => {
     {
       provider: 'qoder',
       id: 'auto',
-      name: 'Auto · 0.30x Credit',
-      description: '0.30x Credit · 200K context · vision input',
+      name: 'Auto · 0.30x',
+      description: '0.30x · 200K context · vision input',
       inputModalities: ['text', 'image'],
     },
     {
       provider: 'qoder',
       id: 'gmodel',
-      name: 'GLM-5.4 · 0.80x Credit',
-      description: '0.80x Credit · 200K context · default effort High · efforts Low/High/Max · new',
+      name: 'GLM-5.4 · 0.80x',
+      description: '0.80x · 200K context · default effort High · efforts Low/High/Max · new',
       inputModalities: ['text'],
       badge: { text: 'New', tone: 'info' },
     },
@@ -159,7 +159,7 @@ test('resolveModel exposes efforts, context window overrides, and display-name a
 
   const resolved = await adapter.resolveModel('qoder', 'dfmodel')
   assert.equal(resolved.id, 'dfmodel')
-  assert.equal(resolved.name, 'DeepSeek-Flash · 0.10x Credit')
+  assert.equal(resolved.name, 'DeepSeek-Flash · 0.10x')
   assert.deepEqual(resolved.inputModalities, ['text', 'image'])
   assert.deepEqual(resolved.context, { contextWindow: 1000000 })
   assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['none', 'low', 'high', 'max'])

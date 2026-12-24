@@ -76,16 +76,16 @@ test('toLlmModelInfo advertises modalities, rate, details, and new badge', () =>
   assert.deepEqual(toLlmModelInfo('qoder', auto), {
     provider: 'qoder',
     id: 'auto',
-    name: 'Auto · 0.30x Credit',
-    description: '0.30x Credit · 200K context · vision input',
+    name: 'Auto · 0.30x',
+    description: '0.30x · 200K context · vision input',
     inputModalities: ['text', 'image'],
   })
   assert.deepEqual(toLlmModelInfo('qoder', gmodel).inputModalities, ['text'])
   const dfmodel = toLlmModelInfo('qoder', normalizeCatalog(sampleCatalog())[1])
-  assert.equal(dfmodel.name, 'DeepSeek-Flash · 0.10x Credit')
+  assert.equal(dfmodel.name, 'DeepSeek-Flash · 0.10x')
   assert.equal(
     dfmodel.description,
-    '0.10x Credit · original 0.30x Credit · 200K context · default effort High'
+    '0.10x · original 0.30x · 200K context · default effort High'
       + ' · efforts None/Low/High/Max · vision input · new',
   )
   assert.deepEqual(dfmodel.badge, { text: 'New', tone: 'info' })
@@ -102,7 +102,7 @@ test('toLlmModelInfo uses an active promotion badge ahead of the new badge', () 
   assert.deepEqual(toLlmModelInfo('qoder', model).badge, {
     text: { en: 'Off-Peak 60% off' }, tone: 'success',
   })
-  assert.match(toLlmModelInfo('qoder', model).description, /0\.50x Credit/)
+  assert.match(toLlmModelInfo('qoder', model).description, /0\.50x/)
 })
 
 test('toResolvedModelInfo adds context and reasoning efforts', () => {
@@ -111,15 +111,15 @@ test('toResolvedModelInfo adds context and reasoning efforts', () => {
   assert.deepEqual(autoInfo, {
     provider: 'qoder',
     id: 'auto',
-    name: 'Auto · 0.30x Credit',
-    description: '0.30x Credit · 200K context · vision input',
+    name: 'Auto · 0.30x',
+    description: '0.30x · 200K context · vision input',
     inputModalities: ['text', 'image'],
     context: { contextWindow: 200000 },
   })
   assert.equal('reasoning' in autoInfo, false)
   const resolved = toResolvedModelInfo('qoder', 'DeepSeek-Flash', dfmodel, 400000)
   assert.equal(resolved.id, 'DeepSeek-Flash')
-  assert.equal(resolved.name, 'DeepSeek-Flash · 0.10x Credit')
+  assert.equal(resolved.name, 'DeepSeek-Flash · 0.10x')
   assert.deepEqual(resolved.context, { contextWindow: 400000 })
   assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['none', 'low', 'high', 'max'])
   assert.equal('defaultEffort' in resolved.reasoning, false)
