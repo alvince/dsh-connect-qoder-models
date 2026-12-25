@@ -59,3 +59,55 @@ test('apply resolves attachments lazily', () => {
   assert.equal(captured.adapter.resolveAttachments(), attachments)
   assert.deepEqual(lookups, ['attachments'])
 })
+
+test('apply forwards the live default effort getter', () => {
+  let captured
+  let value = 'low'
+  const ctx = {
+    logger: undefined,
+    llm: {
+      registerAdapter(providers, adapter) {
+        captured = adapter
+        return () => {}
+      },
+    },
+    effect(fn) {
+      fn()()
+    },
+  }
+
+  apply(ctx, { defaultEffort: { get: () => value } })
+  assert.equal(captured.preferredDefaultEffort(), 'low')
+  value = 'max'
+  assert.equal(captured.preferredDefaultEffort(), 'max')
+})
+
+test('apply marks the plugin settings presentation as custom', () => {
+  const fiber = { id: 'plugin-fiber' }
+  let configure
+  const ctx = {
+    logger: undefined,
+    fiber,
+    llm: { registerAdapter() { return () => {} } },
+    effect(fn) {
+      fn()()
+    },
+    inject(services, callback) {
+      assert.deepEqual(services, ['settings'])
+      callback({
+        effect(fn) {
+          fn()()
+        },
+        settings: {
+          configure(presentation, owner) {
+            configure = { presentation, owner }
+            return () => {}
+          },
+        },
+      })
+    },
+  }
+
+  apply(ctx)
+  assert.deepEqual(configure, { presentation: { auto: false }, owner: fiber })
+})

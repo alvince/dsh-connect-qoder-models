@@ -163,7 +163,7 @@ test('resolveModel exposes efforts, context window overrides, and display-name a
   assert.deepEqual(resolved.inputModalities, ['text', 'image'])
   assert.deepEqual(resolved.context, { contextWindow: 1000000 })
   assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['none', 'low', 'high', 'max'])
-  assert.equal('defaultEffort' in resolved.reasoning, false)
+  assert.equal(resolved.reasoning.defaultEffort, 'high')
   assert.equal(resolved.reasoning.efforts[2].name, 'High')
 
   const alias = await adapter.resolveModel('qoder', 'DeepSeek-Flash')
@@ -181,6 +181,31 @@ test('resolveModel exposes efforts, context window overrides, and display-name a
   await assert.rejects(adapter.resolveModel('qoder', 'missing'), { code: 'MODEL_NOT_FOUND' })
   await assert.rejects(adapter.resolveModel('other', 'dfmodel'), { code: 'NO_ADAPTER' })
   await assert.rejects(adapter.resolveModel('qoder', '  '), { code: 'INVALID_REQUEST' })
+})
+
+test('resolveModel reads the configured default effort live and ignores unsupported levels', async () => {
+  const runtime = createFakeRuntime()
+  let defaultEffort = 'low'
+  const adapter = new QoderAdapter({ runtime, getDefaultEffort: () => defaultEffort })
+
+  assert.equal((await adapter.resolveModel('qoder', 'dfmodel')).reasoning.defaultEffort, 'low')
+  assert.match((await adapter.listModels('qoder'))[0].description, /default effort Low/)
+  defaultEffort = 'medium'
+  assert.equal((await adapter.resolveModel('qoder', 'dfmodel')).reasoning.defaultEffort, 'high')
+  defaultEffort = 'high'
+  assert.equal((await adapter.resolveModel('qoder', 'dfmodel')).reasoning.defaultEffort, 'high')
+})
+
+test('stream applies the default effort only when a request omits reasoningEffort', async () => {
+  const runtime = createFakeRuntime()
+  const adapter = new QoderAdapter({ runtime, getDefaultEffort: () => 'low' })
+
+  await collect(adapter.stream(userRequest()))
+  assert.equal(runtime.calls.fetchChat[0].body.parameters.reasoning_effort, 'low')
+  assert.equal(runtime.calls.fetchChat[0].body.parameters.enable_thinking, true)
+
+  await collect(adapter.stream(userRequest({ reasoningEffort: 'high' })))
+  assert.equal(runtime.calls.fetchChat[1].body.parameters.reasoning_effort, 'high')
 })
 
 test('stream builds a remote-chat request and translates the response', async () => {

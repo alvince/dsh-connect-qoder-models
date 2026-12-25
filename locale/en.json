@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Qoder models",
-    "description": "Connects the Qoder models of a locally signed-in qoderclicn to DeepSeek Harness as a direct model provider. The plugin reuses the CLI's saved login and embedded request signing to call the Qoder gateway directly, leaving sessions, tools, and permissions to DSH without starting a Qoder agent process. Supports vision, reasoning effort, and tool calls; requires qoderclicn 1.2.x (tested with 1.2.4) and consumes your Qoder account quota."
+    "description": "Connects the Qoder models of a locally signed-in qoderclicn to DeepSeek Harness as a direct model provider. The plugin reuses the CLI's saved login and embedded request signing to call the Qoder gateway directly, leaving sessions, tools, and permissions to DSH without starting a Qoder agent process. Supports vision, reasoning effort, and tool calls; its settings page sets the default effort level (default: high); requires qoderclicn 1.2.x (tested with 1.2.4) and consumes your Qoder account quota."
   }
 }
