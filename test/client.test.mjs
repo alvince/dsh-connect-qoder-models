@@ -151,7 +151,7 @@ function textOf(node) {
   return (node.children ?? []).map(textOf).join('')
 }
 
-function mountSettings(form) {
+function mountSettings(form, props = {}) {
   const runtime = createHookRuntime()
   const module = definition.factory(name => {
     assert.equal(name, 'react')
@@ -173,7 +173,12 @@ function mountSettings(form) {
       },
     },
   })
-  runtime.mount(Component, { form, t: key => key === 'defaultSuffix' ? ' (default)' : key })
+  runtime.mount(Component, {
+    configForm: form,
+    view: 'page',
+    t: key => key === 'defaultSuffix' ? ' (default)' : key,
+    ...props,
+  })
   return runtime
 }
 
@@ -209,7 +214,7 @@ test('client_manifest_exposes_the_web_client_bundle', () => {
   assert.equal(definition.id, 'dsh-connect-qodercli')
 })
 
-test('client_registers_a_localized_settings_section_for_its_config_namespace', () => {
+test('client_registers_a_localized_bundle_config_for_its_config_namespace', () => {
   const module = definition.factory(name => {
     assert.equal(name, 'react')
     return fakeReact()
@@ -244,7 +249,7 @@ test('client_registers_a_localized_settings_section_for_its_config_namespace', (
     },
     slots: {
       inject(name, register) {
-        assert.equal(name, 'settings.section')
+        assert.equal(name, 'plugins.bundle.config')
         return register()
       },
       register(options, Component) {
@@ -260,13 +265,11 @@ test('client_registers_a_localized_settings_section_for_its_config_namespace', (
   assert.deepEqual(Object.keys(dicts[0].value.zh).sort(), Object.keys(dicts[0].value.en).sort())
   assert.equal(registrations.length, 1)
   const { options, Component } = registrations[0]
-  assert.equal(options.name, 'settings.section')
-  assert.equal(options.id, 'qoder-default-effort')
-  assert.equal(options.order, 30)
+  assert.equal(options.name, 'plugins.bundle.config')
+  assert.equal(options.key, 'dsh-connect-qodercli')
   assert.equal(options.locale, 'settings.qoder')
   assert.equal(typeof Component, 'function')
-  assert.deepEqual(options.inject(), { form })
-  assert.equal(options.label(), 'nav')
+  assert.deepEqual(options.inject(), { configForm: form })
 })
 
 test('client_renders_loading_unavailable_and_read_only_states', () => {
@@ -277,13 +280,16 @@ test('client_renders_loading_unavailable_and_read_only_states', () => {
   const unavailable = mountSettings(createForm({ status: 'unavailable', value: undefined, base: undefined, user: undefined, revision: undefined, writable: false }))
   assert.match(textOf(unavailable.tree), /unavailable/)
 
+  const summary = mountSettings(createForm(readySnapshot()), { view: 'summary' })
+  assert.equal(summary.tree, null)
+
   const readOnly = mountSettings(createForm(readySnapshot({ writable: false })))
   assert.match(textOf(readOnly.tree), /readOnly/)
   assert.equal(findNodes(readOnly.tree, node => node.type === 'select')[0].props.disabled, true)
   assert.ok(findNodes(readOnly.tree, node => node.type === 'button').every(node => node.props.disabled))
 })
 
-test('client_saves_the_selected_default_effort_and_stages_reset', async () => {
+test('client_autosaves_the_selected_default_effort_and_clears_the_override', async () => {
   const form = createForm(readySnapshot())
   const runtime = mountSettings(form)
 
@@ -291,39 +297,28 @@ test('client_saves_the_selected_default_effort_and_stages_reset', async () => {
   assert.equal(select.props.value, 'high')
   assert.deepEqual(select.children.map(option => option.props.value), ['none', 'low', 'medium', 'high', 'xhigh', 'max'])
   assert.match(textOf(select.children[3]), /^effortHigh \(default\)$/)
-  assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, true)
-  assert.equal(buttonWithText(runtime.tree, 'reset'), undefined)
+  assert.equal(findNodes(runtime.tree, node => node.type === 'button').length, 0)
 
   select.props.onChange({ target: { value: 'low' } })
-  select = findNodes(runtime.tree, node => node.type === 'select')[0]
-  assert.equal(select.props.value, 'low')
-  assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, false)
-  assert.equal(form.calls.length, 0)
-
-  const saving = buttonWithText(runtime.tree, 'save').props.onClick()
+  assert.equal(form.calls.length, 1)
   assert.equal(form.calls[0].op, 'set')
   assert.equal(form.calls[0].field, 'defaultEffort')
   assert.equal(form.calls[0].value, 'low')
-  await saving
+  assert.match(textOf(runtime.tree), /saving/)
   await settle()
 
   assert.equal(form.getSnapshot().value.defaultEffort, 'low')
   assert.equal(form.getSnapshot().user.defaultEffort, 'low')
   assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'low')
   assert.match(textOf(runtime.tree), /saved/)
-  assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, true)
-  assert.ok(buttonWithText(runtime.tree, 'reset'))
+  assert.equal(buttonWithText(runtime.tree, 'save'), undefined)
 
-  buttonWithText(runtime.tree, 'reset').props.onClick()
-  assert.equal(form.calls.length, 1)
-  assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'high')
-  assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, false)
-  assert.equal(buttonWithText(runtime.tree, 'reset').props.disabled, true)
-
-  const resetting = buttonWithText(runtime.tree, 'save').props.onClick()
+  const reset = buttonWithText(runtime.tree, 'reset')
+  assert.ok(reset)
+  reset.props.onClick()
+  assert.equal(form.calls.length, 2)
   assert.equal(form.calls[1].op, 'unset')
   assert.equal(form.calls[1].field, 'defaultEffort')
-  await resetting
   await settle()
 
   assert.equal(form.getSnapshot().value.defaultEffort, 'high')
@@ -333,22 +328,21 @@ test('client_saves_the_selected_default_effort_and_stages_reset', async () => {
   assert.match(textOf(runtime.tree), /saved/)
 })
 
-test('client_keeps_the_draft_when_a_save_is_rejected_or_fails', async () => {
+test('client_reports_a_failed_autosave_and_keeps_the_accepted_value', async () => {
   for (const set of [() => false, () => { throw new Error('offline') }]) {
     const form = createForm(readySnapshot(), { set })
     const runtime = mountSettings(form)
     findNodes(runtime.tree, node => node.type === 'select')[0].props.onChange({ target: { value: 'medium' } })
-    await buttonWithText(runtime.tree, 'save').props.onClick()
     await settle()
 
     assert.equal(form.calls.length, 1)
-    assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'medium')
-    assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, false)
+    assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'high')
+    assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.disabled, false)
     assert.match(textOf(runtime.tree), /saveFailed/)
   }
 })
 
-test('client_stages_an_override_removal_and_follows_external_updates', async () => {
+test('client_clears_an_override_immediately_and_follows_external_updates', async () => {
   const form = createForm(readySnapshot({
     value: { defaultEffort: 'low' },
     user: { defaultEffort: 'low' },
@@ -356,20 +350,13 @@ test('client_stages_an_override_removal_and_follows_external_updates', async () 
   const runtime = mountSettings(form)
 
   buttonWithText(runtime.tree, 'reset').props.onClick()
-  assert.equal(form.calls.length, 0)
+  assert.equal(form.calls.length, 1)
+  assert.equal(form.calls[0].op, 'unset')
+  await settle()
   assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'high')
-  assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, false)
-
-  form.publish(readySnapshot({ value: { defaultEffort: 'high' }, user: undefined, revision: 2 }))
   assert.equal(buttonWithText(runtime.tree, 'reset'), undefined)
-  assert.equal(buttonWithText(runtime.tree, 'save').props.disabled, true)
-  assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'high')
 
-  form.publish(readySnapshot({
-    value: { defaultEffort: 'max' },
-    user: { defaultEffort: 'max' },
-    revision: 3,
-  }))
+  form.publish(readySnapshot({ value: { defaultEffort: 'max' }, user: { defaultEffort: 'max' }, revision: 3 }))
   assert.equal(findNodes(runtime.tree, node => node.type === 'select')[0].props.value, 'max')
   assert.ok(buttonWithText(runtime.tree, 'reset'))
 })
