@@ -27,6 +27,7 @@ Qoder 在这里只充当 **模型目录 + 登录鉴权/请求签名来源**：�
 1. 在 DeepSeek Harness 的 **插件** 页面添加本地插件目录，选择本目录（或使用插件管理器安装本地包）。启用的 bundle 行名为 `dsh-connect-qodercli`。
 2. 新开一个会话，在输入框的模型选择器里选择提供方 **Qoder**，再选择一个模型。
 3. 正常发送消息即可，可以附带图片（视觉模型支持）、切换 Effort 档位、使用 DSH 提供的工具。
+4. 在 **插件** 页打开 **Qoder 模型**，在 **设置**（Settings）标签页的 **默认推理等级** 中设置 Qoder 模型的默认推理等级（默认 `high`），选择后自动保存并立即生效。
 
 若 `qoderclicn` 不在 `PATH` 中，可在此插件行的配置里显式指定命令名或绝对路径：
 
@@ -36,6 +37,7 @@ Qoder 在这里只充当 **模型目录 + 登录鉴权/请求签名来源**：�
   config:
     command: /Users/you/.local/bin/qoderclicn
     contextWindow: 400000
+    defaultEffort: high
     modelContextWindows:
       dfmodel: 400000          # 内部模型 key，如 dfmodel / qmodel_latest / auto
       DeepSeek-Flash: 400000   # 也接受模型显示名
@@ -44,6 +46,8 @@ Qoder 在这里只充当 **模型目录 + 登录鉴权/请求签名来源**：�
 未配置 `command` 时，插件依次查找 `PATH`、`~/.local/bin`、`~/.qoder-cn/bin/qoderclicn/` 和常见的 Homebrew 目录。
 
 `contextWindow` 是提供给 DSH 的默认模型上下文窗口，默认 **200000**。`modelContextWindows` 可按模型覆盖（key 或显示名均可）；该值同时作为 `context_length` 发给 Qoder 网关，并体现在 `resolveModel` 返回的上下文容量里。
+
+`defaultEffort` 是 Qoder 模型的默认推理等级，默认 **high**，可选 `none` / `low` / `medium` / `high` / `xhigh` / `max`。它也可以在 **插件 → Qoder 模型 → 设置** 中修改（选项变化即自动保存），无需重新加载插件。会话没有显式选择推理等级时，支持的模型会采用该等级；模型不支持所选等级时会回退到模型目录中的默认档位。
 
 ## 版本策略（CLI 兼容）
 
@@ -64,7 +68,7 @@ Qoder 在这里只充当 **模型目录 + 登录鉴权/请求签名来源**：�
 - **流式翻译**：解析网关 SSE 信封（`statusCodeValue` + `body` JSON 字符串），把 OpenAI 风格的 `delta.reasoning_content` / `delta.content` / `delta.tool_calls` 翻译成 DSH 的推理块、文本块与工具调用块；处理 `[NOTIFICATIONS]#` 帧与业务错误，并上报真实 usage（输入、输出、缓存读取、推理 token 与总计）。
 - **图片输入**：模型 `is_vl` 为真时把 DSH 附件字节读入并内联为 `data:<mediaType>;base64,...` 的 `image_url` 内容（同时填写 `content` / `contents`）；已卸载（offloaded）的旧图片保留占位文字，不会重新读取；模型不支持视觉时降级为文字说明。
 - **工具调用**：DSH 工具声明转为 OpenAI function 工具；流式工具调用按 `index` 聚合成一个 DSH `tool-call` 块并经 `tool-call-delta` 增量输出；下一轮把 DSH 的 `role: "tool"` 结果按 `tool_call_id` 回传。
-- **推理强度**：按每个模型的 `thinking_config` 声明可选档位（例如 `DeepSeek-Flash` 为 `none/low/high/max`，`Qwen4-Max` 为 `none/low/high/xhigh`；部分模型没有 `none`），并把 `is_default` 档位写进模型 `description` 的 `default effort`。未选择档位时使用 "Provider default"（不发送 effort 参数）；选择后发送 `reasoning_effort` 与 `enable_thinking`。
+- **推理强度**：按每个模型的 `thinking_config` 声明可选档位（例如 `DeepSeek-Flash` 为 `none/low/high/max`，`Qwen4-Max` 为 `none/low/high/xhigh`；部分模型没有 `none`），并把生效的默认档位写进模型 `description` 的 `default effort`。插件详情设置中的 `defaultEffort`（默认 `high`）通过 DSH 的 `reasoning.defaultEffort` 成为支持该档位模型的默认值，DSH 在会话未显式选择档位时自动采用并发送 `reasoning_effort` 与 `enable_thinking`；模型不支持所选等级时回退到 `thinking_config` 的 `is_default` 档位。
 
 ## 当前范围与已知限制
 

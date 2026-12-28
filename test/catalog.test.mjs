@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  EFFORT_LEVELS,
   findModel,
   normalizeCatalog,
+  resolveDefaultEffort,
   supportsEffort,
   toLlmModelInfo,
   toResolvedModelInfo,
@@ -122,9 +124,17 @@ test('toResolvedModelInfo adds context and reasoning efforts', () => {
   assert.equal(resolved.name, 'DeepSeek-Flash · 0.10x')
   assert.deepEqual(resolved.context, { contextWindow: 400000 })
   assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['none', 'low', 'high', 'max'])
-  assert.equal('defaultEffort' in resolved.reasoning, false)
+  assert.equal(resolved.reasoning.defaultEffort, 'high')
   assert.equal(resolved.reasoning.efforts[2].name, 'High')
   assert.equal(typeof resolved.reasoning.efforts[2].description, 'string')
+})
+
+test('toResolvedModelInfo applies a configured default effort and falls back when unsupported', () => {
+  const [, dfmodel] = normalizeCatalog(sampleCatalog())
+  assert.equal(toResolvedModelInfo('qoder', 'dfmodel', dfmodel, 200000, 'low').reasoning.defaultEffort, 'low')
+  assert.equal(toResolvedModelInfo('qoder', 'dfmodel', dfmodel, 200000, 'medium').reasoning.defaultEffort, 'high')
+  assert.equal(resolveDefaultEffort(dfmodel, 'medium'), 'high')
+  assert.deepEqual(EFFORT_LEVELS, ['none', 'low', 'medium', 'high', 'xhigh', 'max'])
 })
 
 test('findModel matches keys, display names, and case-insensitive names', () => {
